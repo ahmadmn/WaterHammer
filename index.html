@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Water Hammer</title>
+    <script src="https://hammerjs.github.io/dist/hammer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom"></script>
+    <style>
+        /* --- General Layout & Typography --- */
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #121212;
+            color: #fff;
+            margin: 0;
+            padding: 10px;
+            height: 100vh;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .container {
+            background-color: #0d1b2a;
+            border: 1px solid #3a506b;
+            border-radius: 8px;
+            padding: 10px;
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        /* --- Top Panel (Compact Displays) --- */
+        .top-panel {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+
+        .display-box {
+            background-color: #1c2541;
+            padding: 8px 15px;
+            border-radius: 6px;
+            border: 1px solid #3a506b;
+            flex: 1;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .display-box label {
+            font-size: 0.85em;
+            color: #adb5bd;
+            /*text-transform: uppercase;*/
+            letter-spacing: 0.5px;
+        }
+
+        .value-display {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #ffffff;
+        }
+
+        .teal-text {
+            color: rgb(75, 192, 192);
+        }
+
+        .pink-text {
+            color: rgb(255, 99, 132);
+        }
+
+        /* --- Main Content Area --- */
+        .main-content {
+            display: flex;
+            flex-direction: row;
+            gap: 10px;
+            flex-grow: 1;
+            min-height: 0;
+            /* Crucial for flex child shrinking */
+        }
+
+        /* --- Left Controls & Chart (Maximized) --- */
+        .left-controls {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .toolbar {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            gap: 12px;
+            background-color: #1c2541;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid #3a506b;
+            flex-shrink: 0;
+        }
+
+        .control-button {
+            width: 44px;
+            height: 44px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: transform 0.1s, filter 0.2s;
+        }
+
+        .control-button:active {
+            transform: scale(0.95);
+        }
+
+        .control-button:hover {
+            filter: brightness(1.2);
+        }
+
+        .control-button svg {
+            width: 22px;
+            height: 22px;
+        }
+
+        .start-btn {
+            background-color: #2a9d8f;
+        }
+
+        .stop-btn {
+            background-color: #e76f51;
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-left: auto;
+            /* Pushes to the right */
+        }
+
+        .toolbar select {
+            background-color: #0b132b;
+            color: #fff;
+            border: 1px solid #3a506b;
+            border-radius: 4px;
+            padding: 6px;
+            font-size: 0.85em;
+            outline: none;
+        }
+
+        /* Valve Switch (Scaled down) */
+        .valve-control-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #0b132b;
+            padding: 5px 10px;
+            border-radius: 4px;
+            border: 1px solid #3a506b;
+        }
+
+        .control-label {
+            font-size: 0.85em;
+            color: #adb5bd;
+            /*text-transform: uppercase;*/
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 40px;
+            height: 20px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #555;
+            transition: .4s;
+            border-radius: 20px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 14px;
+            width: 14px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked+.slider {
+            background-color: #2a9d8f;
+        }
+
+        input:focus+.slider {
+            box-shadow: 0 0 1px #2a9d8f;
+        }
+
+        input:checked+.slider:before {
+            transform: translateX(20px);
+        }
+
+        /* Graph Area */
+        .graph-area {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: #000;
+            border: 1px solid #3a506b;
+            border-radius: 6px;
+            padding: 10px;
+            min-height: 0;
+        }
+
+        .graph-header {
+            color: #adb5bd;
+            font-size: 0.85em;
+            text-align: center;
+            margin-bottom: 5px;
+            flex-shrink: 0;
+            /*text-transform: uppercase;*/
+        }
+
+        .canvas-container {
+            flex-grow: 1;
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- Right Panel (Minimized Width) --- */
+        .right-panel {
+            width: 220px;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .connect-ble-button {
+            background-color: #28a745;
+            color: white;
+            font-weight: bold;
+            font-size: 0.9em;
+            padding: 10px;
+            width: 100%;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            text-transform: uppercase;
+        }
+
+        .connect-ble-button:hover {
+            background-color: #218838;
+        }
+
+        .connect-ble-button.disconnect {
+            background-color: #dc3545;
+        }
+
+        .connect-ble-button.disconnect:hover {
+            background-color: #c82333;
+        }
+
+        .settings-group {
+            background-color: #1c2541;
+            padding: 12px;
+            border-radius: 6px;
+            border: 1px solid #3a506b;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .setting-item {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .setting-item label {
+            color: #adb5bd;
+            font-size: 0.8em;
+            /*text-transform: uppercase;*/
+        }
+
+        .setting-item input[type="number"] {
+            background-color: #0b132b;
+            color: #fff;
+            border: 1px solid #3a506b;
+            border-radius: 4px;
+            padding: 8px;
+            font-size: 0.9em;
+            outline: none;
+        }
+
+        .action-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .action-buttons button {
+            background-color: #007bff;
+            color: white;
+            padding: 8px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.85em;
+            transition: background-color 0.2s;
+        }
+
+        .action-buttons button:hover {
+            background-color: #0056b3;
+        }
+
+        .report-btn {
+            background-color: #fca311;
+            color: #000;
+            font-weight: bold;
+            font-size: 0.95em;
+            padding: 10px;
+            width: 100%;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            /*text-transform: uppercase;*/
+            margin-top: auto;
+            /* Pushes to bottom if space allows */
+        }
+
+        .report-btn:hover {
+            background-color: #e89200;
+        }
+
+        /* --- Mobile Responsiveness --- */
+        @media (max-width: 768px) {
+            body {
+                height: auto;
+                min-height: 100vh;
+            }
+
+            .top-panel {
+                flex-direction: column;
+            }
+
+            .main-content {
+                flex-direction: column;
+            }
+
+            .right-panel {
+                width: 100%;
+            }
+
+            .graph-area {
+                min-height: 350px;
+            }
+
+            .toolbar {
+                flex-wrap: wrap;
+            }
+
+            .toolbar-group {
+                margin-left: 0;
+                width: 100%;
+                justify-content: space-between;
+            }
+        }
+
+        /* Custom Message Box */
+        #messageBox {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 25px;
+            border-radius: 4px;
+            color: white;
+            display: none;
+            z-index: 1000;
+            animation: fadeIn 0.3s;
+        }
+
+        .msg-success {
+            background-color: #2e7d32;
+        }
+
+        .msg-error {
+            background-color: #d32f2f;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="messageBox"></div>
+    <div class="container" id="main-app-container">
+
+        <!-- Top Displays -->
+        <div class="top-panel">
+            <div class="display-box">
+                <label for="prs1-display">Pressure1 (bar)</label>
+                <div id="prs1-display" class="value-display teal-text">0.00</div>
+            </div>
+            <div class="display-box">
+                <label for="prs2-display">Pressure2 (bar)</label>
+                <div id="prs2-display" class="value-display pink-text">0.00</div>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <!-- Left Chart & Controls -->
+            <div class="left-controls">
+
+                <div class="toolbar">
+                    <button id="start-button" class="control-button start-btn" title="Start">
+                        <svg viewBox="0 0 24 24" fill="white">
+                            <path d="M8 5v14l11-7z" />
+                        </svg>
+                    </button>
+                    <button id="stop-button" class="control-button stop-btn" title="Stop">
+                        <svg viewBox="0 0 24 24" fill="white">
+                            <path d="M6 6h12v12H6z" />
+                        </svg>
+                    </button>
+
+                    <div class="toolbar-group">
+                        <select id="zoom-mode">
+                            <option value="y">Zoom Y</option>
+                            <option value="x">Zoom X</option>
+                            <option value="xy">Zoom XY</option>
+                            <option value="rst">Zoom Reset</option>
+                        </select>
+
+                        <div class="valve-control-container">
+                            <span class="control-label">Valve</span>
+                            <label class="switch">
+                                <input type="checkbox" id="valve-toggle">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="graph-area">
+                    <div class="graph-header">Water Hammer Chart</div>
+                    <div class="canvas-container">
+                        <canvas id="test-graph"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Settings Panel -->
+            <div class="right-panel">
+                <button id="connect-ble-btn" class="connect-ble-button">Connect BLE</button>
+
+                <div class="settings-group">
+                    <div class="setting-item">
+                        <label for="test-duration">Test Duration (sec)</label>
+                        <input type="number" id="test-duration" value="0.5" step="0.1" min="0.1" max="5">
+                    </div>
+                    <div class="action-buttons">
+                        <button id="save-chart-button">Save Chart Data</button>
+                        <button id="load-chart-button">Load Chart Data</button>
+                    </div>
+                </div>
+
+                <button id="report-button" class="report-btn">Print Chart</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const messageBox = document.getElementById('messageBox');
+            const prs1Display = document.getElementById('prs1-display');
+            const prs2Display = document.getElementById('prs2-display');
+
+            const startButton = document.getElementById('start-button');
+            const stopButton = document.getElementById('stop-button');
+            const valveToggle = document.getElementById('valve-toggle');
+            const reportButton = document.getElementById('report-button');
+
+            // --- Connect BLE Button ---
+            const connectBleButton = document.getElementById('connect-ble-btn');
+
+            // --- Settings inputs ---
+            const testDurationInput = document.getElementById('test-duration');
+
+            // --- Chart Data Management Buttons ---
+            const saveChartButton = document.getElementById('save-chart-button');
+            const loadChartButton = document.getElementById('load-chart-button');
+
+            const DEVICE_NAME = 'WaterHammer';
+            const SERVICE_UUID = "19b10000-e8f2-537e-4f6c-d104768a1214";
+            const RX_CHAR_UUID = "19b10001-e8f2-537e-4f6c-d104768a1214";
+            const TX_CHAR_UUID = "19b10002-e8f2-537e-4f6c-d104768a1214";
+            const PACKET_SAMPLE_COUNT = 170;
+            const CHART_PACKET_COUNT = 10;
+            const CHART_POINT_COUNT = PACKET_SAMPLE_COUNT * CHART_PACKET_COUNT;
+            //----------------------------------------------------------------------------------------------  
+            const ctx = document.getElementById('test-graph')?.getContext('2d');
+            let testChart;
+            if (ctx) {
+                testChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: [],
+                        datasets: [{
+                            label: 'P1 (bar)',
+                            data: [],
+                            borderColor: 'rgb(75, 192, 192)', // Teal
+                            borderWidth: 1,
+                            tension: 0.1,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'P2 (bar)',
+                            data: [],
+                            borderColor: 'rgb(255, 99, 132)', // Pink/Red
+                            borderWidth: 1,
+                            tension: 0.1,
+                            pointRadius: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: false,
+                        scales: {
+                            x: {
+                                type: 'linear',
+                                position: 'bottom',
+                                title: { display: true, text: 'Time (sec)', color: '#ccc' },
+                                ticks: { color: '#ccc' },
+                                grid: { color: '#333' }
+                            },
+                            y: {
+                                title: { display: true, text: 'Pressure (bar)', color: '#ccc' },
+                                ticks: { color: '#ccc' },
+                                grid: { color: '#333' }
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            zoom: {
+                                pan: { enabled: true, mode: 'xy', modifierKey: null },
+                                zoom: {
+                                    wheel: { enabled: true },
+                                    pinch: { enabled: true },
+                                    mode: "y"
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+            //----------------------------------------------------------------------------------------------  
+            document.getElementById('zoom-mode').addEventListener('change', function () {
+                if (testChart) {
+                    const mode = this.value;
+                    if (mode == 'rst') {
+                        this.value = testChart.options.plugins.zoom.zoom.mode;
+                        testChart.resetZoom();
+                    } else {
+                        testChart.options.plugins.zoom.zoom.mode = mode;
+                    }
+                }
+            });
+            //----------------------------------------------------------------------------------------------  
+            const CMD_SURGE_CHAMBER_SELECT = 0x80;
+            const CMD_BUZZER = 0x40;
+            const CMD_SAMPLE_RATE_10000 = 0x00;
+            const CMD_SAMPLE_RATE_1000 = 0x10;
+            const CMD_SAMPLE_RATE_100 = 0x20;
+            const CMD_SAMPLE_RATE_100_GETCALB = 0x30;
+            const CMD_VALVE_100PERCENT = 0x0F;
+            const CMD_VALVE_50PERCENT = 0x07;
+            const CMD_VALVE_0PERCENT = 0x00;
+            const PRS1SUM_CALBCOEF = 4.606e-6;
+            const PRS2SUM_CALBCOEF = 3.9887e-6;
+            const PRS1SUM_OFFSET = 162000;
+            const PRS2SUM_OFFSET = 167000;
+
+            const PRS1_CALBCOEF = PRS1SUM_CALBCOEF * 170;
+            const PRS2_CALBCOEF = PRS2SUM_CALBCOEF * 170;
+            const PRS2_OFFSET = PRS2SUM_OFFSET / 170;
+            const PRS1_OFFSET = PRS1SUM_OFFSET / 170;
+
+            let bleDevice;
+            let txCharacteristic;
+            let isTestRunning = false;
+            let isTestFinished = false;
+            let isChartReady = false;
+            let isWebBLEConnected = false;
+            let firstRunFlag = false;
+            let testTime = 0;
+            let cmdInByte = 0;
+            let cmdOutByte = CMD_SAMPLE_RATE_100;
+            let maPool = 0;
+            let testDuration = parseFloat(testDurationInput.value);
+            testDurationInput.addEventListener('change', () => testDuration = parseFloat(testDurationInput.value));
+            //----------------------------------------------------------------------------------------------  
+            function showMessage(text, type = 'success') {
+                messageBox.innerText = text;
+                messageBox.className = type === 'success' ? 'msg-success' : 'msg-error';
+                messageBox.style.display = 'block';
+                setTimeout(() => { messageBox.style.display = 'none'; }, 3000);
+            }
+            //----------------------------------------------------------------------------------------------  
+            async function connectToBleDevice() {
+                try {
+                    console.log('Requesting Bluetooth Device...');
+                    bleDevice = await navigator.bluetooth.requestDevice({
+                        filters: [{ name: DEVICE_NAME }],
+                        optionalServices: [SERVICE_UUID]
+                    });
+
+                    console.log('Connecting to GATT Server...');
+                    const server = await bleDevice.gatt.connect();
+
+                    console.log('Getting Service...');
+                    const service = await server.getPrimaryService(SERVICE_UUID);
+
+                    console.log('Getting RX Characteristic (for receiving data)...');
+                    const rxCharacteristic = await service.getCharacteristic(RX_CHAR_UUID);
+                    rxCharacteristic.addEventListener('characteristicvaluechanged', handleNotifications);
+                    await rxCharacteristic.startNotifications();
+
+                    console.log('Getting TX Characteristic (for sending data)...');
+                    txCharacteristic = await service.getCharacteristic(TX_CHAR_UUID);
+
+                    console.log('✅ Connected!');
+                    bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+                    isWebBLEConnected = true;
+                    firstRunFlag = true;
+                    sendCmd();
+                    updateConnectButtonUI();
+                } catch (error) {
+                    console.error('Connection failed!', error);
+                    isWebBLEConnected = false;
+                    updateConnectButtonUI();
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            class MovingAverageFilter {
+                /**
+                 * @param {number} orderBit - The bit shift value used to determine the smoothing factor
+                 */
+                constructor(orderBit) {
+                    this.orderBit = orderBit;
+                    this.out = 0.0;
+                }
+
+                /**
+                 * Updates the filter with a new input value.
+                 * Formula: out = (newInp + out * 2^orderBit) / (2^orderBit + 1)
+                 * @param {number} newInp - The new sensor/data input (uint32)
+                 * @returns {number} - The filtered output (float)
+                 */
+                update(newInp) {
+                    const factor = 1 << this.orderBit;
+
+                    // Calculate the weighted average
+                    this.out = (newInp + (this.out * factor)) / (factor + 1);
+
+                    return this.out;
+                }
+
+                /**
+                 * Resets the filter state
+                 */
+                reset() {
+                    this.out = 0.0;
+                }
+            }
+            const maf = new MovingAverageFilter(2); // Window size approx 8
+            //----------------------------------------------------------------------------------------------  
+            function chartUpdate(rawData1, rawData2) {
+                const prs1 = (rawData1 - PRS1_OFFSET) * PRS1_CALBCOEF;
+                const prs2 = (rawData2 - PRS2_OFFSET) * PRS2_CALBCOEF;
+                testChart.data.labels.push(testTime);
+                testChart.data.datasets[0].data.push(prs1);
+                testChart.data.datasets[1].data.push(prs2);
+                testTime += 0.0001;
+                if (testTime >= testDuration) {
+                    isTestRunning = false;
+                    isTestFinished = true;
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            function handleNotifications(event) {
+                const value = event.target.value;
+                const dataView = new DataView(value.buffer);
+                if (dataView.byteLength == 512) {
+                    let prs1Sum = 0;
+                    let prs2Sum = 0;
+                    for (let i = 0; i < 170; i++) {
+                        let rawData1 = dataView.getUint16(i * 3 + 0, true);
+                        rawData1 &= 0xFFF;
+                        prs1Sum += rawData1;
+                        let rawData2 = dataView.getUint16(i * 3 + 1, true);
+                        rawData2 = (rawData2 >> 4) & 0xFFF;
+                        prs2Sum += rawData2;
+                        if (isTestRunning && ((cmdInByte & 0x0F) != 0)) {
+                            chartUpdate(rawData1, rawData2);
+                        }
+                    }
+                    if (testTime > 0.01) {
+                        if (isTestFinished) {
+                            cmdOutByte = CMD_SAMPLE_RATE_100+CMD_VALVE_100PERCENT;
+                            sendCmd();
+                            isTestFinished = false;
+                            isChartReady = true;
+                        } else if (isChartReady && ((cmdInByte & CMD_SAMPLE_RATE_100) == CMD_SAMPLE_RATE_100)) {
+                            isChartReady = false;
+                            //valveToggle.checked = false;
+                            testTime = 0;
+                            testChart.update('none');
+                        }
+                    } else {
+                        prs1Sum = (prs1Sum - PRS1SUM_OFFSET) * PRS1SUM_CALBCOEF;
+                        prs2Sum = (prs2Sum - PRS2SUM_OFFSET) * PRS2SUM_CALBCOEF;
+                        prs1Display.textContent = prs1Sum.toFixed(2);
+                        prs2Display.textContent = prs2Sum.toFixed(2);
+                    }
+                    cmdInByte = dataView.getUint8(510);
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            async function sendCmd() {
+                if (!isWebBLEConnected || !txCharacteristic) {
+                    console.error("Not connected or TX Characteristic not available.");
+                    return;
+                }
+                try {
+                    cmdOutByte |= CMD_BUZZER;
+                    await txCharacteristic.writeValueWithoutResponse(Uint8Array.of(cmdOutByte));
+                    cmdOutByte &= (255 - CMD_BUZZER);
+                    console.log(`Sent command: ${cmdOutByte}`);
+                } catch (error) {
+                    console.error("Failed to send command:", error);
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            function onDisconnected() {
+                console.log('Device disconnected.');
+                isWebBLEConnected = false;
+                txCharacteristic = null;
+                updateConnectButtonUI();
+            }
+            //----------------------------------------------------------------------------------------------  
+            function disconnectFromBleDevice() {
+                if (isTestRunning) stopTest();
+                if (bleDevice && bleDevice.gatt.connected) {
+                    bleDevice.gatt.disconnect();
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            function updateConnectButtonUI() {
+                if (isWebBLEConnected) {
+                    connectBleButton.textContent = 'Disconnect';
+                    connectBleButton.classList.add('disconnect');
+                } else {
+                    connectBleButton.textContent = 'Connect BLE';
+                    connectBleButton.classList.remove('disconnect');
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            startButton.addEventListener('click', () => {
+                if (!isWebBLEConnected) {
+                    alert("Please connect to the BLE device first.");
+                    return;
+                }
+                if (isTestRunning) return;
+                isTestRunning = true;
+
+                if (testChart) {
+                    testChart.data.labels = [];
+                    testChart.data.datasets[0].data = [];
+                    testChart.data.datasets[1].data = [];
+                    testChart.update();
+                }
+                valveToggle.checked = true;
+                cmdOutByte = CMD_VALVE_100PERCENT;
+                sendCmd();
+            });
+            //----------------------------------------------------------------------------------------------  
+            function stopTest() {
+                if (!isTestRunning) return;
+                isTestRunning = false;
+                if (testTime > 0.01) {
+                    isTestFinished = true;
+                }
+            }
+            //----------------------------------------------------------------------------------------------  
+            stopButton.addEventListener('click', stopTest);
+            //----------------------------------------------------------------------------------------------  
+            valveToggle.addEventListener('change', () => {
+                if (isTestRunning) return;
+                if (valveToggle.checked) {
+                    cmdOutByte = (cmdOutByte & 0xF0) | CMD_VALVE_100PERCENT;
+                } else {
+                    cmdOutByte = (cmdOutByte & 0xF0);
+                }
+                sendCmd();
+            });
+            //----------------------------------------------------------------------------------------------        
+            reportButton.addEventListener('click', () => {
+                if (!testChart) return;
+
+                // 1. Temporarily apply print-friendly (light) theme for the image
+                //const origBorderColor = testChart.data.datasets[0].borderColor;
+                const origXGridColor = testChart.options.scales.x.grid.color;
+                const origXTickColor = testChart.options.scales.x.ticks.color;
+                const origXTitleColor = testChart.options.scales.x.title.color;
+                const origYGridColor = testChart.options.scales.y.grid.color;
+                const origYTickColor = testChart.options.scales.y.ticks.color;
+                const origYTitleColor = testChart.options.scales.y.title.color;
+
+                //testChart.data.datasets[0].borderColor = '#0056b3'; // Sharper series line
+                testChart.options.scales.x.grid.color = '#e0e0e0';  // Lighter grid
+                testChart.options.scales.x.ticks.color = '#000000'; // Sharper labels
+                testChart.options.scales.x.title.color = '#000000'; // Sharper axes title
+                testChart.options.scales.y.grid.color = '#e0e0e0';
+                testChart.options.scales.y.ticks.color = '#000000';
+                testChart.options.scales.y.title.color = '#000000';
+                testChart.update('none'); // Apply instantly without animation
+
+                // 2. Temporarily resize chart to high-res for the report image
+                const originalWidth = testChart.canvas.width;
+                const originalHeight = testChart.canvas.height;
+                testChart.resize(800, 400);
+                const chartImageBase64 = testChart.toBase64Image();
+
+                // 3. Restore original UI theme & size
+                //testChart.data.datasets[0].borderColor = origBorderColor;
+                testChart.options.scales.x.grid.color = origXGridColor;
+                testChart.options.scales.x.ticks.color = origXTickColor;
+                testChart.options.scales.x.title.color = origXTitleColor;
+                testChart.options.scales.y.grid.color = origYGridColor;
+                testChart.options.scales.y.ticks.color = origYTickColor;
+                testChart.options.scales.y.title.color = origYTitleColor;
+                testChart.resize(originalWidth, originalHeight); // Restore to UI size
+                testChart.update('none');
+
+                // 4. Build a standalone HTML page for the report
+                const reportHTML = `
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head>
+                        <meta charset="UTF-8">
+                        <title>Water Hammer Test Report</title>
+                        <style>
+                            body { font-family: Arial, sans-serif; padding: 30px; max-width: 800px; margin: 0 auto; color: #333; }
+                            h1 { text-align: center; color: #000; }
+                            .date-time { text-align: center; color: #666; margin-bottom: 30px; }
+                            .chart-container { border: 1px solid #ddd; padding: 15px; margin-top: 20px; border-radius: 4px; }
+                            .chart-container h3 { margin-top: 0; border-bottom: 1px solid #ddd; padding-bottom: 10px; text-align: center; color: #000; }
+                            img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+                            .print-btn { 
+                                display: block; width: 200px; margin: 0 auto 20px auto; padding: 10px; 
+                                background-color: #007bff; color: white; text-align: center; 
+                                border: none; border-radius: 4px; cursor: pointer; font-size: 16px; 
+                            }
+                            @media print {
+                                .no-print { display: none; }
+                                body { padding: 0; }
+                                .chart-container { border: none; }
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <button class="print-btn no-print" onclick="window.print()">Print Report</button>
+                        <h1>Water Hammer Test Report</h1>
+                        <div class="date-time">${new Date().toLocaleString()}</div>
+                        <div class="chart-container">
+                            <h3>Pressure vs Time</h3>
+                            <img src="${chartImageBase64}" alt="Pressure vs Time Graph">
+                        </div>
+                        <script>
+                            // Automatically open the print dialog after a brief delay so image loads
+                            // setTimeout(() => window.print(), 500);
+                        <\/script>
+                    </body>
+                    </html>
+                `;
+
+                // 5. Open the report in a totally separate window to prevent main-thread blocking
+                const newWindow = window.open('', '_blank');
+                if (newWindow) {
+                    newWindow.document.write(reportHTML);
+                    newWindow.document.close();
+                } else {
+                    alert("Popup blocked! Please allow popups for this site to generate reports.");
+                }
+            });
+            //----------------------------------------------------------------------------------------------
+            // Save Functionality
+            saveChartButton.addEventListener('click', () => {
+                if (testChart && testChart.data.labels.length > 0) {
+                    const chartDataToSave = {
+                        labels: testChart.data.labels,
+                        data1: testChart.data.datasets[0].data,
+                        data2: testChart.data.datasets[1].data
+                    };
+                    localStorage.setItem('savedHammerChartData', JSON.stringify(chartDataToSave));
+                    showMessage('Chart data saved successfully!');
+                } else {
+                    showMessage('No chart data to save.', 'error');
+                }
+            });
+
+            // Load Functionality
+            loadChartButton.addEventListener('click', () => {
+                const savedData = localStorage.getItem('savedHammerChartData');
+                if (savedData) {
+                    try {
+                        const parsedData = JSON.parse(savedData);
+                        if (testChart) {
+                            testChart.data.labels = parsedData.labels;
+                            testChart.data.datasets[0].data = parsedData.data1;
+                            testChart.data.datasets[1].data = parsedData.data2;
+                            testChart.update();
+                            showMessage('Chart data loaded successfully!');
+                        }
+                    } catch (e) {
+                        showMessage('Error parsing saved data.', 'error');
+                    }
+                } else {
+                    showMessage('No saved chart data found.', 'error');
+                }
+            });
+
+            //----------------------------------------------------------------------------------------------
+            connectBleButton.addEventListener('click', async () => {
+                if (isWebBLEConnected) {
+                    disconnectFromBleDevice();
+                } else {
+                    await connectToBleDevice();
+                }
+            });
+            //----------------------------------------------------------------------------------------------
+            updateConnectButtonUI();
+        });
+    </script>
+</body>
+
+</html>
